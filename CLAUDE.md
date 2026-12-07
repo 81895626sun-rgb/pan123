@@ -73,7 +73,7 @@ watchdog events ──► pending_queue ──► [debounce_worker_thread] ─�
 - **Never route a `task` with `pan_name="123"` to the 115 handler, or vice versa.** This causes CID/FileId cross-contamination (CID 串台) and crashes the upload. `priority_queue_worker` enforces this — preserve the branch when editing.
 - **`handle_dir_creation` must NOT recurse / `os.listdir`.** Under pure watchdog mode, each child fires its own `on_created` event. Walking the dir mid-copy scans empty dirs and drops files. Only create the single directory in the cloud and cache its ID.
 - **Docker `local_root` must equal `MONITOR_DIR`.** `docker-compose.yml` maps `${MONITOR_DIR}:${MONITOR_DIR}:ro` 1:1, so the in-container path and the env var must match exactly. For SMB shares, mount on the host first.
-- **State files must persist across restarts**: `cid_mapping.db` (115 CID cache), `upload_state.db`, `upload.log`, `error.log`, `failed_tasks.txt`. All are gitignored; Docker bind-mounts them from `./data/`. Losing `cid_mapping.db` forces a full re-walk of the 115 tree on every file.
+- **State files must persist across restarts**: `cid_mapping.db` (115 CID cache), `upload.log`, `error.log`, `failed_tasks.txt`. All are gitignored; Docker bind-mounts them from `./data/`. Losing `cid_mapping.db` forces a full re-walk of the 115 tree on every file. (`upload_state.db` 曾在 compose 挂载，实为 2026-02 旧版 115 库的断点续传残留，当前代码与依赖均不读写，已移除挂载)
 
 ## Logs
 

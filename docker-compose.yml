@@ -11,7 +11,6 @@ services:
     volumes:
       - ./env:/app/.env:ro
       - ./data/cid_mapping.db:/app/cid_mapping.db
-      - ./data/upload_state.db:/app/upload_state.db
       - ./data/upload.log:/app/upload.log
       - ./data/error.log:/app/error.log
       # failed_tasks.txt 需持久化：容器重启不丢失败任务记录。
