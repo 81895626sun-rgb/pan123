@@ -50,7 +50,7 @@ watchdog events ──► pending_queue ──► [debounce_worker_thread] ─�
 ### Dual-cloud fan-out & path resolution
 - `convert_to_cloud_path(local_root, cloud_prefix, local_full_path)` maps a local absolute path to a POSIX cloud path by swapping `local_root` → `cloud_prefix`. Shared by both pans.
 - **123**: `find_directory_path` walks the cloud tree via `client.fs_list_new` (paginated, no local cache) to resolve a parent `FileId`.
-- **115**: `find_cid_by_parts` checks the SQLite cache (`cid_mapping.db` via `cid_db_115.py`) first, then falls back to paginated `client.fs_files`, caching each resolved segment. Newly created 115 dirs are written to the cache immediately in `handle_dir_creation`.
+- **115**: `find_cid_by_parts` checks the SQLite cache (`cid_mapping.db` via `providers/_cid_cache.py` 的 `PathIdCache`) first, then falls back to paginated `client.fs_files`, caching each resolved segment. Newly created 115 dirs are written to the cache immediately in `handle_dir_creation`.
 
 ### Upload strategy (`pan123.py`)
 - **123 `smart_upload`**: instant-transfer (秒传) → direct upload (skipped for >50MB) → chunked `upload_large_video` (128MB slices, 3 workers, resume via `upload_list`, 3 retry rounds).

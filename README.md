@@ -104,8 +104,7 @@ pan123.py             上传策略（秒传/直传/分片）+ 路径转换
 client.py             CloudClientManager 单例（双网盘客户端）
 upload_worker.py      上传队列消费端（重试、失败记录、通知）
 file_checker.py       文件就绪检测（两次采样）
-cid_db_115.py         115 目录 ID 缓存（SQLite）
-providers/            CloudProvider 协议（新增网盘只加一个类）
+providers/            CloudProvider 协议（新增网盘只加一个类）+ _cid_cache 通用 path→id 缓存（SQLite，115/123 共用）
 utils/                telegram_notifier / onestrm_notifier
 ```
 
