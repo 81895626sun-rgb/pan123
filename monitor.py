@@ -41,6 +41,11 @@ logging.getLogger().addHandler(error_handler)  # 添加到 root logger
 # 最大重试次数（父目录未就绪时的重试上限）
 MAX_RETRIES = 10
 
+# 防抖无进度上限：同一路径连续该次数采样大小未变化（含 OSError 锁定恒返回 0），
+# 判定无法收敛，报错并丢弃，防止无限回炉。
+# 每次回炉约 1.5s（1s 采样 + 0.5s 回炉间隔），200 次 ≈ 5 分钟。
+DEBOUNCE_STALL_LIMIT = 200
+
 class UploadTask:
     __slots__ = ['local_path', 'is_dir', 'retries', 'cloud_path', 'dir_id', 'create_time', 'last_check_time', 'file_state', 'file_size', 'pan_name', 'available_after']
     
@@ -81,6 +86,7 @@ class SimpleFileMonitor:
         self.priority_queue = PriorityQueue(maxsize=2000) # 优先级队列：先目录后文件、深度由浅到深
         self.pending_tasks = set()                       # 防止同一路径反复加入防抖队列
         self.dispatched_tasks = set()                    # 防止同一路径重复入优先级队列
+        self.debounce_stall = {}                         # path -> (上次采样大小, 连续无进度次数)，防抖兜底
         self.dispatched_lock = threading.Lock()          # 保护 dispatched_tasks 跨线程读写（upload_worker 失败回调会 discard）
         self.pq_sequence = 0                             # 入队自增序号，保证同优先级下 FIFO
         self.pq_lock = threading.Lock()                  # sequence 自增线程安全锁
@@ -158,14 +164,31 @@ def debounce_worker_thread(monitor):
             if os.path.isdir(filepath):
                 state = FileState.READY
             else:
-                state, _ = FileGrowthChecker.check_growth(filepath)
+                state, current_size = FileGrowthChecker.check_growth(filepath)
 
             if state == FileState.NOT_FOUND:
                 logging.warning(f"路径在防抖期间消失: {filepath}")
                 monitor.pending_tasks.discard(filepath)
+                monitor.debounce_stall.pop(filepath, None)
                 monitor.pending_queue.task_done()
 
             elif state == FileState.GROWING:
+                # 无进度兜底：连续 DEBOUNCE_STALL_LIMIT 次采样大小未变（文件被锁、
+                # OSError 恒返回 0 等无法收敛场景）→ 报错丢弃，防止无限回炉。
+                # 大小有变化即清零；合法增长的文件不会触发上限。
+                last_size, stall = monitor.debounce_stall.get(filepath, (None, 0))
+                stall = stall + 1 if last_size == current_size else 0
+                monitor.debounce_stall[filepath] = (current_size, stall)
+                if stall >= DEBOUNCE_STALL_LIMIT:
+                    logging.error(
+                        f"防抖超时：连续 {stall} 次采样无增长，放弃等待: "
+                        f"{filepath} (size={current_size})"
+                    )
+                    monitor.pending_tasks.discard(filepath)
+                    monitor.debounce_stall.pop(filepath, None)
+                    monitor.pending_queue.task_done()
+                    continue
+
                 # 文件仍在写入，送回队列尾部继续等待
                 logging.info(f"⏳ 文件体积仍在增长，回炉继续等待拷贝: {filepath}")
                 monitor.pending_queue.put(filepath)
@@ -175,6 +198,7 @@ def debounce_worker_thread(monitor):
             elif state == FileState.READY:
                 logging.info(f"路径就绪，准备入优先级队列: {filepath}")
                 monitor.pending_tasks.discard(filepath)
+                monitor.debounce_stall.pop(filepath, None)
                 monitor.pending_queue.task_done()
 
                 # 双重校验后标记已派发，入优先级队列
@@ -190,6 +214,7 @@ def debounce_worker_thread(monitor):
             elif state == FileState.ERROR:
                 logging.error(f"探测遇到不可恢复系统错误: {filepath}")
                 monitor.pending_tasks.discard(filepath)
+                monitor.debounce_stall.pop(filepath, None)
                 monitor.pending_queue.task_done()
 
         except Empty:
